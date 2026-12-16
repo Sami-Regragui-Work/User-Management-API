@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.NonNull;
 import org.spring.exception.UnauthorizedException;
+import org.spring.mapper.UserMapper;
 import org.spring.model.User;
 import org.spring.repository.UserRepository;
 import org.springframework.http.HttpHeaders;
@@ -30,18 +31,19 @@ public class AuthInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest req, @NonNull HttpServletResponse resp, @NonNull Object handler) throws Exception {
         String header = req.getHeader(HttpHeaders.AUTHORIZATION);
-        if (header == null || !header.startsWith("Basic ")) throw new UnauthorizedException();
+        // The auth scheme is case-insensitive (RFC 9110), so "basic ..." is as valid as "Basic ...".
+        if (header == null || header.length() < 6 || !header.regionMatches(true, 0, "Basic ", 0, 6)) throw new UnauthorizedException();
 
         String credentials;
         try {
-            byte[] bytes = Base64.getDecoder().decode(header.substring(6));
+            byte[] bytes = Base64.getDecoder().decode(header.substring(6).trim());
             credentials = new String(bytes, StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
             throw new UnauthorizedException();
         }
         int splitter = credentials.indexOf(":");
         if (splitter == -1) throw new UnauthorizedException();
-        String email = credentials.substring(0, splitter);
+        String email = UserMapper.normalizeEmail(credentials.substring(0, splitter));
         String password = credentials.substring(splitter + 1);
 
         User user = this.userRepository.findByEmailAndActiveTrue(email).orElseThrow(UnauthorizedException::new);

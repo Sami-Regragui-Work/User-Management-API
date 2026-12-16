@@ -17,4 +17,8 @@ public record UserCreateRequest(
         String password,
         @NotNull(message = "Role is required")
         UserRole role
-) {}
+) {
+    public UserCreateRequest {
+        if (email != null) email = email.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+}

@@ -1,6 +1,7 @@
 package org.spring.repository;
 
 import org.spring.model.User;
+import org.spring.model.enums.UserRole;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
@@ -16,4 +17,5 @@ public interface UserRepository extends JpaRepository<User, Long> {
     List<User> findAllByActiveTrue(Pageable pageable);
     Optional<User> findByIdAndActiveTrue(Long id);
     Optional<User> findByEmailAndActiveTrue(String email);
+    long countByRoleAndActiveTrue(UserRole role);
 }

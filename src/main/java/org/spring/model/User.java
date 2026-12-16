@@ -20,6 +20,7 @@ public class User extends BaseEntity {
     private String hashedPassword;
 
     @Enumerated(value = EnumType.STRING)
+    @Column(nullable = false)
     private UserRole role;
 
     @Column(nullable = false)

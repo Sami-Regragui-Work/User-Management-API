@@ -25,6 +25,8 @@ import java.util.List;
 @Service
 @Transactional
 public class UserService {
+    static final int MAX_PAGE_SIZE = 100;
+
     private final UserRepository userRepository;
     private final PasswordEncoder encoder;
 
@@ -37,6 +39,10 @@ public class UserService {
     @Transactional(readOnly = true)
     public List<UserResponse> getAllUsersWithOptionalSizeAndPage(AuthenticatedUser caller, int size, int page) {
         this.requireAdmin(caller);
+        if (size < 0 || size > MAX_PAGE_SIZE)
+            throw new IllegalArgumentException("size must be between 0 (all users) and " + MAX_PAGE_SIZE);
+        if (page < -1 || (size == 0 && page > 0))
+            throw new IllegalArgumentException("page must be 0 or greater and requires a size");
 
         Sort sort = Sort.by("id");
         Pageable pageable = (size < 1) ? Pageable.unpaged(sort) : PageRequest.of(Math.max(page, 0), size, sort);
@@ -53,7 +59,7 @@ public class UserService {
 
     public UserResponse createUser(AuthenticatedUser caller, UserCreateRequest dto) {
         this.requireAdmin(caller);
-        if (this.userRepository.existsByEmail(dto.email())) {
+        if (this.userRepository.existsByEmail(UserMapper.normalizeEmail(dto.email()))) {
             throw new DuplicateEmailException();
         }
 
@@ -70,7 +76,13 @@ public class UserService {
 
     public void deactivateUser(AuthenticatedUser caller, Long id) {
         this.requireAdmin(caller);
-        this.findByIdOrThrow(id).setActive(false);
+        if (caller.id().equals(id))
+            throw new IllegalStateException("You cannot deactivate your own account");
+        User target = this.findByIdOrThrow(id);
+        if (target.getRole() == UserRole.ADMIN
+                && this.userRepository.countByRoleAndActiveTrue(UserRole.ADMIN) <= 1)
+            throw new IllegalStateException("You cannot deactivate the last active admin");
+        target.setActive(false);
     }
 
     private User findByIdOrThrow(Long id) {
@@ -83,7 +95,7 @@ public class UserService {
 
     private UserResponse applyUpdate(Long id, UserUpdateRequest dto) {
         User user = this.findByIdOrThrow(id);
-        if (this.userRepository.existsByEmailAndIdNot(dto.email(), id))
+        if (this.userRepository.existsByEmailAndIdNot(UserMapper.normalizeEmail(dto.email()), id))
             throw new DuplicateEmailException();
 
         UserMapper.updateEntity(dto, user);

@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.spring.dto.response.ErrorResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -26,6 +27,24 @@ public class GlobalExceptionHandler {
     // 409
     @ExceptionHandler(DuplicateEmailException.class)
     public ResponseEntity<ErrorResponse> handleDuplicateEmail(DuplicateEmailException e, HttpServletRequest req) {
+        return this.buildResponseEntity(HttpStatus.CONFLICT, e.getMessage(), req);
+    }
+
+    // 409 when the unique-email constraint fires (e.g. two concurrent creates race past the service check)
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(DataIntegrityViolationException e, HttpServletRequest req) {
+        return this.buildResponseEntity(HttpStatus.CONFLICT, "This email already exist", req);
+    }
+
+    // 400 for invalid request parameters (e.g. pagination)
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalArgument(IllegalArgumentException e, HttpServletRequest req) {
+        return this.buildResponseEntity(HttpStatus.BAD_REQUEST, e.getMessage(), req);
+    }
+
+    // 409 for state conflicts (e.g. deactivating your own account or the last active admin)
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalState(IllegalStateException e, HttpServletRequest req) {
         return this.buildResponseEntity(HttpStatus.CONFLICT, e.getMessage(), req);
     }
 

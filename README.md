@@ -50,9 +50,9 @@ User Management API exposes a single resource — users — with two access leve
 **2. Admin User Management**
 
 -   Create users with name, email, password, and role (`201 Created`).
--   List active users sorted by id, optionally paginated with `size` / `page` query parameters.
+-   List active users sorted by id, optionally paginated with `size` / `page` query parameters (`size` capped at 100; invalid pagination → `400`).
 -   Get, update (name/email), and deactivate any user by id.
--   Deactivation is a soft delete: the row stays in the database, the user disappears from lists and lookups (`404`) and can no longer authenticate.
+-   Deactivation is a soft delete: the row stays in the database, the user disappears from lists and lookups (`404`) and can no longer authenticate. An admin cannot deactivate their own account or the last active admin (`409`).
 
 **3. Self-Service (`/me`)**
 
@@ -63,7 +63,7 @@ User Management API exposes a single resource — users — with two access leve
 **4. Validation & Error Handling**
 
 -   Bean Validation on request DTOs: non-blank name, valid email format, password of 8–72 characters, required role.
--   Unique email enforced twice: checked in the service for a clean `409 Conflict`, and guaranteed by a unique column constraint.
+-   Unique email enforced twice: checked in the service for a clean `409 Conflict`, and guaranteed by a unique column constraint — if two concurrent creates race past the check, the constraint violation is also mapped to `409`, never `500`. Emails are trimmed and lowercased on create/update and at login, so ` User@Example.COM ` and `user@example.com` are the same account.
 -   A central `@RestControllerAdvice` maps every failure to the same error body (`timestamp`, `status`, `error`, `message`, `path`, plus `fieldErrors` for validation): `400` validation / malformed JSON / wrong parameter type / wrong current password, `401`, `403`, `404` user or endpoint, `405`, `409`, `415`, and a logged `500` fallback.
 
 **5. Persistence & Auditing**
@@ -75,7 +75,7 @@ User Management API exposes a single resource — users — with two access leve
 
 **6. Testing & API Collection**
 
--   21 automated tests: Mockito unit tests for `UserService` and MockMvc integration tests covering auth, roles, pagination, validation, conflicts, and soft deletion.
+-   29 automated tests: Mockito unit tests and MockMvc integration tests covering auth, roles, pagination, validation, conflicts, and soft deletion — self-contained from a fresh clone (test-scoped H2 config, no `db.properties` needed) and run in GitHub Actions CI on every push and pull request.
 -   A Postman collection under `postman/` with admin, self-service, and error-case requests.
 
 ---
@@ -101,6 +101,7 @@ User Management API exposes a single resource — users — with two access leve
 
 ```
 User-Management-API/
+├── .github/workflows/ci.yml       # CI: JDK 21, mvn -B verify on push / pull request
 ├── pom.xml
 ├── postman/                       # Postman collection (admin / me / errors) + globals
 └── src/
@@ -131,9 +132,12 @@ User-Management-API/
     │   └── resources/
     │       ├── db.properties.example         # Copy to db.properties (git-ignored)
     │       └── logback.xml
-    └── test/java/org/spring/
-        ├── UserApiIntegrationTest.java       # MockMvc integration tests
-        └── service/UserServiceTest.java      # Mockito unit tests
+    └── test/
+        ├── java/org/spring/
+        │   ├── UserApiIntegrationTest.java       # MockMvc integration tests
+        │   ├── service/UserServiceTest.java      # Mockito unit tests
+        │   └── exception/GlobalExceptionHandlerTest.java
+        └── resources/db.properties               # Test-only H2 config (committed, no secrets)
 ```
 
 **Descriptions:**
@@ -268,7 +272,8 @@ No database or schema creation is needed with the defaults: H2 starts empty, Hib
 ### Step 3 — Run the tests and build the WAR
 
 ```bash
-mvn test        # 21 tests: 8 Mockito unit tests + 13 MockMvc integration tests
+mvn test        # 29 tests; self-contained — uses src/test/resources/db.properties (in-memory H2),
+                # so it works from a fresh clone even before Step 2
 mvn package     # produces target/user-management.war
 ```
 
@@ -336,10 +341,10 @@ Base path: `/api/users` (under the `user-management` context path). **Every endp
 | Method | Endpoint | Access | Description | Success |
 | ------ | -------- | ------ | ----------- | ------- |
 | `POST` | `/api/users` | ADMIN | Create a user (`name`, `email`, `password`, `role`) | `201` |
-| `GET` | `/api/users` | ADMIN | List active users by id; optional `?size=&page=` pagination (no `size` = all) | `200` |
+| `GET` | `/api/users` | ADMIN | List active users by id; optional `?size=&page=` pagination (no `size` = all, `size` max 100, invalid values → `400`) | `200` |
 | `GET` | `/api/users/{id}` | ADMIN | Get one active user by id | `200` |
 | `PUT` | `/api/users/{id}` | ADMIN | Update a user's `name` and `email` | `200` |
-| `DELETE` | `/api/users/{id}` | ADMIN | Deactivate a user (soft delete) | `204` |
+| `DELETE` | `/api/users/{id}` | ADMIN | Deactivate a user (soft delete; own account / last active admin → `409`) | `204` |
 | `GET` | `/api/users/me` | Any authenticated | Get your own profile | `200` |
 | `PUT` | `/api/users/me` | Any authenticated | Update your own `name` and `email` | `200` |
 | `PATCH` | `/api/users/me/password` | Any authenticated | Change your password (`currentPassword`, `newPassword`) | `204` |
@@ -381,15 +386,14 @@ curl -u admin@example.com:<admin-password> \
 
 ---
 
----
-
 ## <div id="testing">🧪 Testing & CI</div>
 
--   **21 automated tests**, run with `mvn test` (Surefire):
-    -   `UserServiceTest` — 8 Mockito unit tests for the service layer (role checks, duplicate email, soft deletion, password change).
-    -   `UserApiIntegrationTest` — 13 MockMvc integration tests over the full web layer (authentication, authorization, pagination, validation, conflicts, error format).
+-   **29 automated tests**, run with `mvn test` (Surefire). They are self-contained from a fresh clone: `src/test/resources/db.properties` (committed, in-memory H2, no secrets) takes precedence on the test classpath, so no local `db.properties` is required.
+    -   `UserServiceTest` — 10 Mockito unit tests for the service layer (role checks, duplicate email, soft deletion and its guards, password change).
+    -   `UserApiIntegrationTest` — 18 MockMvc integration tests over the full web layer (authentication, authorization, pagination and its validation, email normalization, conflicts, unknown-endpoint `404`, error format).
+    -   `GlobalExceptionHandlerTest` — 1 unit test proving a unique-constraint violation (concurrent duplicate email) maps to `409`, not `500`.
 -   The Postman collection under `postman/` covers the same surface manually, including every documented error status.
--   There is currently **no CI pipeline and no Docker setup** in this repository; `mvn test` locally is the gate before packaging.
+-   **CI:** GitHub Actions (`.github/workflows/ci.yml`) runs `mvn -B verify` on Temurin JDK 21 with Maven dependency caching, on every push to `main` and every pull request. There is no Docker setup; deployment is a manual WAR copy (Step 4).
 
 ---
 
@@ -415,7 +419,7 @@ curl -u admin@example.com:<admin-password> \
 -   **HTTP Basic auth** on every request (credentials checked against the database each time) — fine for learning and local use; a production API would use HTTPS plus a token/session mechanism. Never send these credentials over plain HTTP outside localhost.
 -   **No Spring Security filter chain** by design: authentication is a custom interceptor, authorization lives in the service layer; only BCrypt hashing comes from Spring Security Crypto.
 -   Default storage is **in-memory H2** (data lost on restart) unless you configure an external database.
--   No CI pipeline or Docker image yet (see [Testing & CI](#testing)); deployment is a manual WAR copy to a servlet container.
+-   No Docker image yet (CI exists — see [Testing & CI](#testing)); deployment is a manual WAR copy to a servlet container.
 -   Single-resource API (users only): no password-reset flow, no email verification, no audit log beyond `createdAt`/`updatedAt`.
 
 ---
@@ -427,7 +431,7 @@ curl -u admin@example.com:<admin-password> \
 -   Email uniqueness holds even under races, thanks to the database constraint behind the service check.
 -   Deactivated users are invisible to lists and lookups and cannot authenticate, while their data remains traceable.
 -   All errors share one documented JSON format with the correct HTTP status code.
--   Behavior is locked in by 21 unit and integration tests, and exercised manually through the Postman collection.
+-   Behavior is locked in by 29 unit and integration tests (run in CI on JDK 21), and exercised manually through the Postman collection.
 
 ---
 

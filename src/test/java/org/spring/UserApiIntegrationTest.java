@@ -189,6 +189,59 @@ class UserApiIntegrationTest {
     }
 
     @Test
+    void unknownEndpoint_is404_withUniformErrorBody() throws Exception {
+        mockMvc.perform(get("/api/nothing-here"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("Endpoint not found"));
+    }
+
+    @Test
+    void adminList_invalidPagination_is400() throws Exception {
+        mockMvc.perform(get("/api/users?size=-1").header(HttpHeaders.AUTHORIZATION, ADMIN))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/users?size=101").header(HttpHeaders.AUTHORIZATION, ADMIN))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/users?size=2&page=-2").header(HttpHeaders.AUTHORIZATION, ADMIN))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/users?page=1").header(HttpHeaders.AUTHORIZATION, ADMIN))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void adminCannotDeactivateSelf_is409() throws Exception {
+        String body = mockMvc.perform(get("/api/users/me").header(HttpHeaders.AUTHORIZATION, ADMIN))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(body, "$.id").toString();
+        mockMvc.perform(delete("/api/users/" + id).header(HttpHeaders.AUTHORIZATION, ADMIN))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void createUser_emailIsTrimmedAndLowercased_thenDuplicateInAnyCase_is409() throws Exception {
+        mockMvc.perform(post("/api/users").header(HttpHeaders.AUTHORIZATION, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Mixed","email":"  MixedCase@Example.COM ","password":"password123","role":"USER"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.email").value("mixedcase@example.com"));
+        mockMvc.perform(post("/api/users").header(HttpHeaders.AUTHORIZATION, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Again","email":"MIXEDCASE@example.com","password":"password123","role":"USER"}"""))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void basicSchemeAndLoginEmail_areCaseInsensitive() throws Exception {
+        String header = "basic " + Base64.getEncoder().encodeToString(
+                "ADMIN@EXAMPLE.COM:admin@example.com".getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(get("/api/users/me").header(HttpHeaders.AUTHORIZATION, header))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("admin@example.com"));
+    }
+
+    @Test
     void deactivate_then_get_is404() throws Exception {
         String body = mockMvc.perform(get("/api/users/me").header(HttpHeaders.AUTHORIZATION, USER1))
                 .andReturn().getResponse().getContentAsString();

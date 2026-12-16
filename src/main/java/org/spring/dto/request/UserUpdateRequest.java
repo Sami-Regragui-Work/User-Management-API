@@ -8,4 +8,8 @@ public record UserUpdateRequest(
         String name,
         @Email(message = "Wrong email format")
         @NotBlank(message = "Email field cannot be blank")
-        String email) {}
+        String email) {
+    public UserUpdateRequest {
+        if (email != null) email = email.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+}

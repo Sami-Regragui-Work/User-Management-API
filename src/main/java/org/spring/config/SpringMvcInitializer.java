@@ -20,6 +20,9 @@ public class SpringMvcInitializer implements WebApplicationInitializer {
         AnnotationConfigWebApplicationContext webContext = new AnnotationConfigWebApplicationContext();
         webContext.register(WebConfig.class);
         DispatcherServlet dispatcherServlet =  new DispatcherServlet(webContext);
+        // No throwExceptionIfNoHandlerFound setting needed: since Spring Framework 7 the
+        // DispatcherServlet always throws NoHandlerFoundException for unknown paths, and
+        // GlobalExceptionHandler turns it into the uniform JSON 404 body.
 
         ServletRegistration.Dynamic servletRegistration = servletContext.addServlet("dispatcher", dispatcherServlet);
         servletRegistration.addMapping("/");

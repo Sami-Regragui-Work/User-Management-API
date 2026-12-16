@@ -40,5 +40,6 @@ build/
 
 ####
 db.properties
+!src/test/resources/db.properties
 .env
 secrets/db_password.txt
