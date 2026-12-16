@@ -10,8 +10,13 @@ A REST API for managing user accounts — admin CRUD, self-service profile, pass
 -   [Key Features](#key-features)
 -   [Technologies Used](#technologies-used)
 -   [Project Structure](#project-structure)
--   [Installation](#installation)
+-   [Architecture & Data Model](#architecture)
+-   [Getting Started (How to Run)](#getting-started)
+-   [Verification](#verification)
 -   [API Endpoints](#api-endpoints)
+-   [Testing & CI](#testing)
+-   [Troubleshooting & Pitfalls](#troubleshooting)
+-   [Known Limitations](#limitations)
 -   [Performance Criteria](#performance-criteria)
 -   [Implemented User Stories](#implemented-user-stories)
 -   [Author](#author)
@@ -79,15 +84,15 @@ User Management API exposes a single resource — users — with two access leve
 
 -   **Java 17**: Language level set in the Maven compiler plugin (records for request DTOs)
 -   **Spring Framework 7.0.9** (Core + WebMVC): Manual Java config, `DispatcherServlet` registered via `WebApplicationInitializer` — no Spring Boot, no `web.xml`
--   **Spring Data JPA 4.1.1 + Hibernate 7.4**: Repository generation, ORM, transactions
--   **HikariCP 7.1**: Connection pooling
--   **H2 2.5**: Database used by the example configuration (in-memory)
--   **Jackson 2.22** (+ JSR-310 module): JSON serialization, including `Instant` timestamps
--   **Hibernate Validator 9.1**: Bean Validation on DTOs
--   **Spring Security Crypto 7.1**: BCrypt password hashing only — authentication itself is a custom interceptor
--   **Logback**: Logging
--   **Maven**: Build, packaging as a WAR (`user-management.war`)
--   **JUnit 5 + Mockito + Spring Test (MockMvc)**: Unit and integration tests
+-   **Spring Data JPA 4.1.1 + Hibernate 7.4.13.Final**: Repository generation, ORM, transactions
+-   **HikariCP 7.1.0**: Connection pooling
+-   **H2 2.5.252**: Database used by the example configuration (in-memory)
+-   **Jackson 2.22.3** (+ JSR-310 module): JSON serialization, including `Instant` timestamps
+-   **Hibernate Validator 9.1.5.Final**: Bean Validation on DTOs
+-   **Spring Security Crypto 7.1.1**: BCrypt password hashing only — authentication itself is a custom interceptor
+-   **Logback 1.6.3**: Logging
+-   **Maven 3.9+** (compiler / war / surefire plugins declared in `pom.xml`): Build, packaging as a WAR (`user-management.war`)
+-   **JUnit Jupiter 5.14.4 + Mockito 5.24.0 + Spring Test (MockMvc)**: Unit and integration tests
 -   **Postman**: Ready-made request collection
 
 ---
@@ -143,36 +148,184 @@ User-Management-API/
 
 ---
 
-## <div id="installation">📥 Installation</div>
+## <div id="architecture">🏗 Architecture & Data Model</div>
 
-**Requirements:**
+```
+HTTP request
+   │
+   ▼
+AuthInterceptor (/api/**) ── HTTP Basic checked against DB, caller (id + role) attached to request
+   │
+   ▼
+UserController (/api/users) ── thin @RestController, DTOs in/out, Bean Validation
+   │
+   ▼
+UserService ── business rules, ADMIN vs. self authorization, @Transactional boundary
+   │
+   ▼
+UserRepository (Spring Data JPA, derived queries filtered on active = true)
+   │
+   ▼
+Hibernate ORM ── HikariCP pool ── database (H2 by default)
+```
 
--   JDK 17 or higher
--   Maven 3.9+
--   A Jakarta Servlet 6.1-compatible servlet container to deploy the WAR (for example Apache Tomcat 11)
+Two Spring contexts, wired by hand (no Spring Boot, no `web.xml`): the **root context** (`RootConfig` + `JpaConfig` + `SecurityConfig`: services, seeder, DataSource, `EntityManagerFactory`, transaction manager, BCrypt encoder) and the **web context** (`WebConfig`: controllers, exception handler, auth interceptor), with the `DispatcherServlet` registered programmatically by `SpringMvcInitializer`.
 
-**Steps:**
+**Entity — `User` (table `users`, extends `BaseEntity`):**
 
-1. Clone the repository
+| Field | Type | Constraints / notes |
+| ----- | ---- | ------------------- |
+| `id` | `Long` | Primary key, generated |
+| `name` | `String` | Not null |
+| `email` | `String` | Not null, **unique** (login identifier) |
+| `hashedPassword` | `String` | Not null; BCrypt hash only, never returned by the API |
+| `role` | `UserRole` enum (`ADMIN` / `USER`) | Stored as string (`EnumType.STRING`) |
+| `active` | `boolean` | Not null; `false` = soft-deleted (cannot log in, invisible to lookups) |
+| `createdAt` / `updatedAt` | timestamps (`BaseEntity`) | Maintained automatically via `@PrePersist` / `@PreUpdate` |
+
+Request DTOs are Java records (`UserCreateRequest`, `UserUpdateRequest`, `ChangePasswordRequest`) with Bean Validation: non-blank name, valid email, password 8–72 characters, role required on creation. Responses use `UserResponse` / `ErrorResponse` — the entity itself is never serialized.
+
+---
+
+## <div id="getting-started">🚀 Getting Started (How to Run)</div>
+
+Everything needed to run the API from scratch is below. The default setup needs **no external database**: the example configuration uses an in-memory H2 database whose schema Hibernate creates automatically.
+
+### Prerequisites
+
+| Requirement | Version | Notes |
+| ----------- | ------- | ----- |
+| JDK | **17 or higher** (21 LTS recommended) | The Maven compiler plugin targets `release 17`; records are used for DTOs |
+| Maven | **3.9+** | Builds the WAR and runs the tests; dependencies download from Maven Central on first build (internet required once) |
+| Servlet container | **Jakarta Servlet 6.1** — e.g. **Apache Tomcat 11** | The servlet API is a `provided` dependency, so the container must supply it. Tomcat 9 (javax) and 10.1 (Servlet 6.0) are **not** sufficient |
+| Git | any recent version | Only to clone (a ZIP download works too) |
+| curl or Postman | optional | For the verification calls; a ready-made Postman collection is in `postman/` |
+| Database | **none by default** | In-memory H2 out of the box; an external database is optional (see below) |
+
+Verify your toolchain first:
+
+```bash
+java -version    # 17 or higher
+mvn -version     # 3.9 or higher, and it must report the same JDK 17+
+```
+
+If Maven reports an older JDK than `java -version`, fix `JAVA_HOME` — Maven uses it, your shell may not.
+
+### Step 1 — Get the code
+
+```bash
+git clone https://github.com/Sami-Regragui-Work/User-Management-API.git
+cd User-Management-API
+```
+
+### Step 2 — Create the database configuration (required pre-configuration)
+
+The application loads `classpath:db.properties` at startup and **fails to start without it**. The real file is git-ignored; create it from the committed example:
+
+```bash
+cp src/main/resources/db.properties.example src/main/resources/db.properties
+```
+
+Windows (PowerShell): `Copy-Item src/main/resources/db.properties.example src/main/resources/db.properties`
+
+The example is ready to run as-is — no values need changing for a first launch:
+
+```properties
+db.url=jdbc:h2:mem:uma_db;DB_CLOSE_DELAY=-1
+db.username=sa
+db.password=
+db.driver_class_name=org.h2.Driver
+hibernate.hbm2ddl.auto=update
+hibernate.show_sql=false
+```
+
+What each property does:
+
+| Property | Meaning |
+| -------- | ------- |
+| `db.url` | JDBC URL. Default: in-memory H2 database `uma_db`, kept alive for the JVM's lifetime (`DB_CLOSE_DELAY=-1`) |
+| `db.username` / `db.password` | Database credentials (H2 defaults above; use your own placeholders/values for an external DB — never commit real ones) |
+| `db.driver_class_name` | JDBC driver class; must match a driver on the classpath |
+| `hibernate.hbm2ddl.auto` | `update` = Hibernate creates/updates the schema (the `users` table) automatically at startup |
+| `hibernate.show_sql` | Set to `true` to log generated SQL while developing |
+
+No database or schema creation is needed with the defaults: H2 starts empty, Hibernate creates the table, and the seeder inserts the demo accounts (Step 5).
+
+**Optional — use an external database instead** (e.g. MySQL/PostgreSQL):
+
+1.  Create an empty database and a user for the application in your DBMS, e.g. `CREATE DATABASE <your_database>;` plus a user with rights on it. You do **not** create tables — `hbm2ddl.auto=update` does that.
+2.  Add that database's JDBC driver as a dependency in `pom.xml` (only the H2 driver is bundled).
+3.  Edit `db.properties` with placeholders replaced by your values, for example:
+    ```properties
+    db.url=jdbc:<vendor>://<host>:<port>/<your_database>
+    db.username=<your_db_username>
+    db.password=<your_db_password>
+    db.driver_class_name=<vendor JDBC driver class>
+    hibernate.hbm2ddl.auto=update
+    hibernate.show_sql=false
+    ```
+
+### Step 3 — Run the tests and build the WAR
+
+```bash
+mvn test        # 21 tests: 8 Mockito unit tests + 13 MockMvc integration tests
+mvn package     # produces target/user-management.war
+```
+
+(`mvn clean package` also runs the tests; add `-DskipTests` only if you deliberately want to skip them.)
+
+### Step 4 — Deploy to Tomcat and start it
+
+Copy the WAR into Tomcat's `webapps/` directory and start Tomcat:
+
+```bash
+cp target/user-management.war <tomcat-home>/webapps/
+<tomcat-home>/bin/catalina.sh run     # Linux/macOS; use catalina.bat on Windows
+```
+
+-   **Port:** `8080` by default (Tomcat's HTTP connector; change it in `<tomcat-home>/conf/server.xml` if 8080 is taken).
+-   **Context path:** `/user-management`, taken from the WAR file name. Renaming the WAR changes the base URL (deploying as `ROOT.war` would serve it at `/`).
+-   **Base URL:** `http://localhost:8080/user-management` — the API itself lives under `/api/users`.
+
+Watch the Tomcat log for a clean startup (Spring contexts initializing, no stack traces). There is no home page or Swagger UI — hitting `/` is not a health check; use the verification calls below.
+
+### Step 5 — Seeded demo accounts
+
+On startup, **only if the `users` table is empty**, `DataSeeder` (`src/main/java/org/spring/seeder/DataSeeder.java`) inserts:
+
+| Email | Role | State |
+| ----- | ---- | ----- |
+| `admin@example.com` | `ADMIN` | active |
+| `user1@example.com` | `USER` | active |
+| `user2@example.com` | `USER` | active |
+| `d_user@example.com` | `USER` | **deactivated** (`active = false`, cannot authenticate — exists to exercise the `401` case) |
+
+The demo passwords are defined in `DataSeeder.java` — read them there; they are intentionally not printed in this README. These are local-demo credentials only: never deploy them anywhere reachable, and note that with the default in-memory H2 they are re-seeded on every restart, while with a persistent database they are seeded once and then whatever you change (e.g. a changed password) persists.
+
+---
+
+## <div id="verification">✅ Verification</div>
+
+Replace `<admin-password>` with the admin demo password from `DataSeeder`. All calls target the default base URL.
+
+1.  **Unauthenticated request is refused (`401`):**
     ```bash
-    git clone https://github.com/Sami-Regragui-Work/User-Management-API.git
-    cd User-Management-API
+    curl -i http://localhost:8080/user-management/api/users
     ```
-2. Create the database configuration from the example (the real `db.properties` is git-ignored):
+2.  **Admin can list users (`200`, JSON array including the seeded active accounts):**
     ```bash
-    cp src/main/resources/db.properties.example src/main/resources/db.properties
+    curl -u admin@example.com:<admin-password> \
+      http://localhost:8080/user-management/api/users
     ```
-    The example uses an in-memory H2 database (`jdbc:h2:mem:uma_db`) with Hibernate `hbm2ddl.auto=update`, so no database setup is needed to try it. Point `db.url`, `db.username`, `db.password`, and `db.driver_class_name` at another database if you prefer.
-3. Build the WAR and run the tests:
+3.  **Self-service profile (`200`):**
     ```bash
-    mvn test
-    mvn package
+    curl -u admin@example.com:<admin-password> \
+      http://localhost:8080/user-management/api/users/me
     ```
-4. Deploy `target/user-management.war` to your servlet container. The API is then reachable at:
-    ```
-    http://localhost:8080/user-management/api/users
-    ```
-5. Authenticate with HTTP Basic using one of the seeded demo accounts (`admin@example.com` for the admin, `user1@example.com` / `user2@example.com` for regular users; demo passwords are defined in `DataSeeder` and in the Postman collection). Note the seeded accounts are for local demonstration only.
+4.  **A regular user is refused on admin endpoints (`403`)** — repeat call 2 with `user1@example.com` and its demo password.
+5.  **Create a user (`201`)** with the example in [API Endpoints](#api-endpoints), then list again to see it; creating it a second time returns `409 Conflict` (duplicate email).
+
+**Postman alternative:** import the collection under `postman/collections/` and set the `baseUrl` global (`postman/globals/workspace.globals.yaml`) to `http://localhost:8080/user-management`. The collection covers admin flows, `/me` flows, and the error cases (`400`/`401`/`403`/`404`/`405`/`409`/`415`).
 
 ---
 
@@ -194,7 +347,7 @@ Base path: `/api/users` (under the `user-management` context path). **Every endp
 **Example — create a user:**
 
 ```bash
-curl -u admin@example.com:<password> \
+curl -u admin@example.com:<admin-password> \
   -H "Content-Type: application/json" \
   -d '{"name":"Jane Doe","email":"jane@example.com","password":"a-strong-password","role":"USER"}' \
   http://localhost:8080/user-management/api/users
@@ -225,6 +378,45 @@ curl -u admin@example.com:<password> \
   "path": "/user-management/api/users"
 }
 ```
+
+---
+
+---
+
+## <div id="testing">🧪 Testing & CI</div>
+
+-   **21 automated tests**, run with `mvn test` (Surefire):
+    -   `UserServiceTest` — 8 Mockito unit tests for the service layer (role checks, duplicate email, soft deletion, password change).
+    -   `UserApiIntegrationTest` — 13 MockMvc integration tests over the full web layer (authentication, authorization, pagination, validation, conflicts, error format).
+-   The Postman collection under `postman/` covers the same surface manually, including every documented error status.
+-   There is currently **no CI pipeline and no Docker setup** in this repository; `mvn test` locally is the gate before packaging.
+
+---
+
+## <div id="troubleshooting">🛠 Troubleshooting & Pitfalls</div>
+
+| Symptom | Cause & fix |
+| ------- | ----------- |
+| Startup fails: `db.properties` not found / placeholder `db.url` unresolved | Step 2 was skipped. Create `src/main/resources/db.properties` from the `.example` file, then rebuild/redeploy the WAR. |
+| `404` on every API call | Wrong context path: the base URL includes the WAR name — `http://localhost:8080/user-management/api/users`, not `/api/users` alone (unless you deployed as `ROOT.war`). Also confirm Tomcat actually deployed the WAR (check its log). |
+| Deployment fails / `NoClassDefFoundError` for `jakarta.servlet.*` | Container too old: you need Jakarta Servlet 6.1 (Tomcat 11). Tomcat 9 uses `javax.*` and cannot run this WAR. |
+| Port 8080 already in use | Another process (often a previous Tomcat) holds it: stop it, or change the connector port in `<tomcat-home>/conf/server.xml` and adjust the base URL / Postman `baseUrl`. |
+| `401` with correct-looking credentials | Wrong demo password (check `DataSeeder`), the account is deactivated (e.g. `d_user@example.com`), or — on a persistent database — the password was changed earlier and the seeder did not re-run because the table was not empty. |
+| Data disappears on restart | Expected with the default in-memory H2. Use an external database (Step 2, optional) for persistence. |
+| Demo accounts not re-created after you deleted/changed them | By design: the seeder only runs when the `users` table is empty. Empty the table (or restart with in-memory H2) to re-seed. |
+| `415 Unsupported Media Type` on POST/PUT/PATCH | Missing `Content-Type: application/json` header. |
+| `400` with `fieldErrors` | Bean Validation failed (blank name, malformed email, password outside 8–72 chars, missing role) — the response body names each offending field. |
+| Maven builds with the wrong Java version | `JAVA_HOME` points to an older JDK than your shell's `java`. Align both to JDK 17+. |
+
+---
+
+## <div id="limitations">⚠️ Known Limitations</div>
+
+-   **HTTP Basic auth** on every request (credentials checked against the database each time) — fine for learning and local use; a production API would use HTTPS plus a token/session mechanism. Never send these credentials over plain HTTP outside localhost.
+-   **No Spring Security filter chain** by design: authentication is a custom interceptor, authorization lives in the service layer; only BCrypt hashing comes from Spring Security Crypto.
+-   Default storage is **in-memory H2** (data lost on restart) unless you configure an external database.
+-   No CI pipeline or Docker image yet (see [Testing & CI](#testing)); deployment is a manual WAR copy to a servlet container.
+-   Single-resource API (users only): no password-reset flow, no email verification, no audit log beyond `createdAt`/`updatedAt`.
 
 ---
 
