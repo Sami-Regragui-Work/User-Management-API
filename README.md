@@ -14,7 +14,7 @@ A REST API for managing user accounts — admin CRUD, self-service profile, pass
 -   [Getting Started (How to Run)](#getting-started)
 -   [Verification](#verification)
 -   [API Endpoints](#api-endpoints)
--   [Testing & CI](#testing)
+-   [Testing](#testing)
 -   [Troubleshooting & Pitfalls](#troubleshooting)
 -   [Known Limitations](#limitations)
 -   [Performance Criteria](#performance-criteria)
@@ -75,7 +75,7 @@ User Management API exposes a single resource — users — with two access leve
 
 **6. Testing & API Collection**
 
--   29 automated tests: Mockito unit tests and MockMvc integration tests covering auth, roles, pagination, validation, conflicts, and soft deletion — self-contained from a fresh clone (test-scoped H2 config, no `db.properties` needed) and run in GitHub Actions CI on every push and pull request.
+-   29 automated tests: Mockito unit tests and MockMvc integration tests covering auth, roles, pagination, validation, conflicts, and soft deletion — self-contained from a fresh clone (test-scoped H2 config, no `db.properties` needed).
 -   A Postman collection under `postman/` with admin, self-service, and error-case requests.
 
 ---
@@ -101,7 +101,6 @@ User Management API exposes a single resource — users — with two access leve
 
 ```
 User-Management-API/
-├── .github/workflows/ci.yml       # CI: JDK 21, mvn -B verify on push / pull request
 ├── pom.xml
 ├── postman/                       # Postman collection (admin / me / errors) + globals
 └── src/
@@ -386,14 +385,13 @@ curl -u admin@example.com:<admin-password> \
 
 ---
 
-## <div id="testing">🧪 Testing & CI</div>
+## <div id="testing">🧪 Testing</div>
 
 -   **29 automated tests**, run with `mvn test` (Surefire). They are self-contained from a fresh clone: `src/test/resources/db.properties` (committed, in-memory H2, no secrets) takes precedence on the test classpath, so no local `db.properties` is required.
     -   `UserServiceTest` — 10 Mockito unit tests for the service layer (role checks, duplicate email, soft deletion and its guards, password change).
     -   `UserApiIntegrationTest` — 18 MockMvc integration tests over the full web layer (authentication, authorization, pagination and its validation, email normalization, conflicts, unknown-endpoint `404`, error format).
     -   `GlobalExceptionHandlerTest` — 1 unit test proving a unique-constraint violation (concurrent duplicate email) maps to `409`, not `500`.
 -   The Postman collection under `postman/` covers the same surface manually, including every documented error status.
--   **CI:** GitHub Actions (`.github/workflows/ci.yml`) runs `mvn -B verify` on Temurin JDK 21 with Maven dependency caching, on every push to `main` and every pull request. There is no Docker setup; deployment is a manual WAR copy (Step 4).
 
 ---
 
@@ -419,7 +417,7 @@ curl -u admin@example.com:<admin-password> \
 -   **HTTP Basic auth** on every request (credentials checked against the database each time) — fine for learning and local use; a production API would use HTTPS plus a token/session mechanism. Never send these credentials over plain HTTP outside localhost.
 -   **No Spring Security filter chain** by design: authentication is a custom interceptor, authorization lives in the service layer; only BCrypt hashing comes from Spring Security Crypto.
 -   Default storage is **in-memory H2** (data lost on restart) unless you configure an external database.
--   No Docker image yet (CI exists — see [Testing & CI](#testing)); deployment is a manual WAR copy to a servlet container.
+-   No Docker image yet (CI exists — see [Testing](#testing)); deployment is a manual WAR copy to a servlet container.
 -   Single-resource API (users only): no password-reset flow, no email verification, no audit log beyond `createdAt`/`updatedAt`.
 
 ---
@@ -431,7 +429,7 @@ curl -u admin@example.com:<admin-password> \
 -   Email uniqueness holds even under races, thanks to the database constraint behind the service check.
 -   Deactivated users are invisible to lists and lookups and cannot authenticate, while their data remains traceable.
 -   All errors share one documented JSON format with the correct HTTP status code.
--   Behavior is locked in by 29 unit and integration tests (run in CI on JDK 21), and exercised manually through the Postman collection.
+-   Behavior is locked in by 29 unit and integration tests, and exercised manually through the Postman collection.
 
 ---
 
