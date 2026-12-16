@@ -36,16 +36,10 @@ public class GlobalExceptionHandler {
         return this.buildResponseEntity(HttpStatus.CONFLICT, "This email already exist", req);
     }
 
-    // 400 for invalid request parameters (e.g. pagination)
+    // 400 for invalid request parameters
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ErrorResponse> handleIllegalArgument(IllegalArgumentException e, HttpServletRequest req) {
         return this.buildResponseEntity(HttpStatus.BAD_REQUEST, e.getMessage(), req);
-    }
-
-    // 409 for state conflicts (e.g. deactivating your own account or the last active admin)
-    @ExceptionHandler(IllegalStateException.class)
-    public ResponseEntity<ErrorResponse> handleIllegalState(IllegalStateException e, HttpServletRequest req) {
-        return this.buildResponseEntity(HttpStatus.CONFLICT, e.getMessage(), req);
     }
 
     // 404 for user

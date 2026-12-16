@@ -112,12 +112,6 @@ class UserApiIntegrationTest {
                 .andExpect(jsonPath("$[0].hashedPassword").doesNotExist());
     }
 
-    @Test
-    void adminList_withSize_returnsOnlyThatMany() throws Exception {
-        mockMvc.perform(get("/api/users?size=2").header(HttpHeaders.AUTHORIZATION, ADMIN))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2));
-    }
 
     // ---------- admin: create ----------
 
@@ -172,12 +166,12 @@ class UserApiIntegrationTest {
     }
 
     @Test
-    void changePassword_ok_is204() throws Exception {
+    void changePassword_ok_is200() throws Exception {
         mockMvc.perform(patch("/api/users/me/password").header(HttpHeaders.AUTHORIZATION, USER1)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"currentPassword":"user1@example.com","newPassword":"newPassword1"}"""))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
     }
 
     // ---------- 404 and deactivation ----------
@@ -196,26 +190,7 @@ class UserApiIntegrationTest {
                 .andExpect(jsonPath("$.message").value("Endpoint not found"));
     }
 
-    @Test
-    void adminList_invalidPagination_is400() throws Exception {
-        mockMvc.perform(get("/api/users?size=-1").header(HttpHeaders.AUTHORIZATION, ADMIN))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/users?size=101").header(HttpHeaders.AUTHORIZATION, ADMIN))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/users?size=2&page=-2").header(HttpHeaders.AUTHORIZATION, ADMIN))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/users?page=1").header(HttpHeaders.AUTHORIZATION, ADMIN))
-                .andExpect(status().isBadRequest());
-    }
 
-    @Test
-    void adminCannotDeactivateSelf_is409() throws Exception {
-        String body = mockMvc.perform(get("/api/users/me").header(HttpHeaders.AUTHORIZATION, ADMIN))
-                .andReturn().getResponse().getContentAsString();
-        String id = JsonPath.read(body, "$.id").toString();
-        mockMvc.perform(delete("/api/users/" + id).header(HttpHeaders.AUTHORIZATION, ADMIN))
-                .andExpect(status().isConflict());
-    }
 
     @Test
     void createUser_emailIsTrimmedAndLowercased_thenDuplicateInAnyCase_is409() throws Exception {

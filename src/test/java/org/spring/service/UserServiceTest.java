@@ -85,20 +85,7 @@ class UserServiceTest {
         assertFalse(target.isActive());
     }
 
-    @Test
-    void deactivateUser_self_isRefused() {
-        assertThrows(IllegalStateException.class, () -> userService.deactivateUser(admin, 1L));
-        verifyNoInteractions(userRepository);
-    }
 
-    @Test
-    void deactivateUser_lastActiveAdmin_isRefused() {
-        User target = new User("Boss", "boss@x.com", UserRole.ADMIN);
-        when(userRepository.findByIdAndActiveTrue(5L)).thenReturn(Optional.of(target));
-        when(userRepository.countByRoleAndActiveTrue(UserRole.ADMIN)).thenReturn(1L);
-        assertThrows(IllegalStateException.class, () -> userService.deactivateUser(admin, 5L));
-        assertTrue(target.isActive());
-    }
 
     @Test
     void changePassword_wrongCurrent_throwsAndDoesNotEncode() {

@@ -36,13 +36,9 @@ public class UserController {
     @GetMapping
     public List<UserResponse> getAll(
             @RequestAttribute(AuthInterceptor.AUTH_ATTRIBUTE)
-            AuthenticatedUser caller,
-            @RequestParam(defaultValue = "0")
-            int size,
-            @RequestParam(defaultValue = "-1")
-            int page
+            AuthenticatedUser caller
     ) {
-        return this.userService.getAllUsersWithOptionalSizeAndPage(caller, size, page);
+        return this.userService.getAllUsers(caller);
     }
 
     @GetMapping("/{id}")
@@ -101,7 +97,7 @@ public class UserController {
             ChangePasswordRequest dto
     ) {
         this.userService.changePassword(caller, dto);
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok().build();
     }
 
 }

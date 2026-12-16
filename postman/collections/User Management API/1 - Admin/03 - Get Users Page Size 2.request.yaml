@@ -1,11 +1,8 @@
 $kind: http-request
-name: '03 - Get Users Page Size 2'
+name: '03 - Get Users'
 order: 3000
 method: GET
 url: '{{baseUrl}}/api/users'
-queryParams:
-  - key: size
-    value: '2'
 scripts:
   - type: afterResponse
     language: text/javascript
@@ -13,8 +10,8 @@ scripts:
       pm.test("Status code is 200", function () {
           pm.response.to.have.status(200);
       });
-
-      pm.test("Response contains exactly 2 items", function () {
+      pm.test("Response is an array without passwords", function () {
           const json = pm.response.json();
-          pm.expect(json).to.be.an("array").with.lengthOf(2);
+          pm.expect(json).to.be.an("array");
+          json.forEach(u => pm.expect(u).to.not.have.property("password"));
       });

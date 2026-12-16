@@ -13,20 +13,16 @@ import org.spring.model.User;
 import org.spring.model.enums.UserRole;
 import org.spring.repository.UserRepository;
 import org.spring.security.AuthenticatedUser;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
 import java.util.List;
 
 @Service
 @Transactional
 public class UserService {
-    static final int MAX_PAGE_SIZE = 100;
-
     private final UserRepository userRepository;
     private final PasswordEncoder encoder;
 
@@ -37,18 +33,12 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public List<UserResponse> getAllUsersWithOptionalSizeAndPage(AuthenticatedUser caller, int size, int page) {
+    public List<UserResponse> getAllUsers(AuthenticatedUser caller) {
         this.requireAdmin(caller);
-        if (size < 0 || size > MAX_PAGE_SIZE)
-            throw new IllegalArgumentException("size must be between 0 (all users) and " + MAX_PAGE_SIZE);
-        if (page < -1 || (size == 0 && page > 0))
-            throw new IllegalArgumentException("page must be 0 or greater and requires a size");
-
-        Sort sort = Sort.by("id");
-        Pageable pageable = (size < 1) ? Pageable.unpaged(sort) : PageRequest.of(Math.max(page, 0), size, sort);
-
-        List<User> userEntities = this.userRepository.findAllByActiveTrue(pageable);
-        return userEntities.stream().map(UserMapper::toResponse).toList();
+        return this.userRepository.findAllByActiveTrue().stream()
+                .sorted(Comparator.comparing(User::getId))
+                .map(UserMapper::toResponse)
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -76,12 +66,7 @@ public class UserService {
 
     public void deactivateUser(AuthenticatedUser caller, Long id) {
         this.requireAdmin(caller);
-        if (caller.id().equals(id))
-            throw new IllegalStateException("You cannot deactivate your own account");
         User target = this.findByIdOrThrow(id);
-        if (target.getRole() == UserRole.ADMIN
-                && this.userRepository.countByRoleAndActiveTrue(UserRole.ADMIN) <= 1)
-            throw new IllegalStateException("You cannot deactivate the last active admin");
         target.setActive(false);
     }
 

@@ -50,9 +50,9 @@ User Management API exposes a single resource — users — with two access leve
 **2. Admin User Management**
 
 -   Create users with name, email, password, and role (`201 Created`).
--   List active users sorted by id, optionally paginated with `size` / `page` query parameters (`size` capped at 100; invalid pagination → `400`).
+-   List active users sorted by id.
 -   Get, update (name/email), and deactivate any user by id.
--   Deactivation is a soft delete: the row stays in the database, the user disappears from lists and lookups (`404`) and can no longer authenticate. An admin cannot deactivate their own account or the last active admin (`409`).
+-   Deactivation is a soft delete: the row stays in the database, the user disappears from lists and lookups (`404`) and can no longer authenticate.
 
 **3. Self-Service (`/me`)**
 
@@ -75,7 +75,7 @@ User Management API exposes a single resource — users — with two access leve
 
 **6. Testing & API Collection**
 
--   29 automated tests: Mockito unit tests and MockMvc integration tests covering auth, roles, pagination, validation, conflicts, and soft deletion — self-contained from a fresh clone (test-scoped H2 config, no `db.properties` needed).
+-   24 automated tests: Mockito unit tests and MockMvc integration tests covering auth, roles, validation, conflicts, and soft deletion — self-contained from a fresh clone (test-scoped H2 config, no `db.properties` needed).
 -   A Postman collection under `postman/` with admin, self-service, and error-case requests.
 
 ---
@@ -271,7 +271,7 @@ No database or schema creation is needed with the defaults: H2 starts empty, Hib
 ### Step 3 — Run the tests and build the WAR
 
 ```bash
-mvn test        # 29 tests; self-contained — uses src/test/resources/db.properties (in-memory H2),
+mvn test        # 24 tests; self-contained — uses src/test/resources/db.properties (in-memory H2),
                 # so it works from a fresh clone even before Step 2
 mvn package     # produces target/user-management.war
 ```
@@ -340,13 +340,13 @@ Base path: `/api/users` (under the `user-management` context path). **Every endp
 | Method | Endpoint | Access | Description | Success |
 | ------ | -------- | ------ | ----------- | ------- |
 | `POST` | `/api/users` | ADMIN | Create a user (`name`, `email`, `password`, `role`) | `201` |
-| `GET` | `/api/users` | ADMIN | List active users by id; optional `?size=&page=` pagination (no `size` = all, `size` max 100, invalid values → `400`) | `200` |
+| `GET` | `/api/users` | ADMIN | List active users by id | `200` |
 | `GET` | `/api/users/{id}` | ADMIN | Get one active user by id | `200` |
 | `PUT` | `/api/users/{id}` | ADMIN | Update a user's `name` and `email` | `200` |
-| `DELETE` | `/api/users/{id}` | ADMIN | Deactivate a user (soft delete; own account / last active admin → `409`) | `204` |
+| `DELETE` | `/api/users/{id}` | ADMIN | Deactivate a user (soft delete) | `204` |
 | `GET` | `/api/users/me` | Any authenticated | Get your own profile | `200` |
 | `PUT` | `/api/users/me` | Any authenticated | Update your own `name` and `email` | `200` |
-| `PATCH` | `/api/users/me/password` | Any authenticated | Change your password (`currentPassword`, `newPassword`) | `204` |
+| `PATCH` | `/api/users/me/password` | Any authenticated | Change your password (`currentPassword`, `newPassword`) | `200` |
 
 **Example — create a user:**
 
@@ -387,9 +387,9 @@ curl -u admin@example.com:<admin-password> \
 
 ## <div id="testing">🧪 Testing</div>
 
--   **29 automated tests**, run with `mvn test` (Surefire). They are self-contained from a fresh clone: `src/test/resources/db.properties` (committed, in-memory H2, no secrets) takes precedence on the test classpath, so no local `db.properties` is required.
-    -   `UserServiceTest` — 10 Mockito unit tests for the service layer (role checks, duplicate email, soft deletion and its guards, password change).
-    -   `UserApiIntegrationTest` — 18 MockMvc integration tests over the full web layer (authentication, authorization, pagination and its validation, email normalization, conflicts, unknown-endpoint `404`, error format).
+-   **24 automated tests**, run with `mvn test` (Surefire). They are self-contained from a fresh clone: `src/test/resources/db.properties` (committed, in-memory H2, no secrets) takes precedence on the test classpath, so no local `db.properties` is required.
+    -   `UserServiceTest` — 8 Mockito unit tests for the service layer (role checks, duplicate email, soft deletion, password change).
+    -   `UserApiIntegrationTest` — 15 MockMvc integration tests over the full web layer (authentication, authorization, email normalization, conflicts, unknown-endpoint `404`, error format).
     -   `GlobalExceptionHandlerTest` — 1 unit test proving a unique-constraint violation (concurrent duplicate email) maps to `409`, not `500`.
 -   The Postman collection under `postman/` covers the same surface manually, including every documented error status.
 
@@ -417,7 +417,7 @@ curl -u admin@example.com:<admin-password> \
 -   **HTTP Basic auth** on every request (credentials checked against the database each time) — fine for learning and local use; a production API would use HTTPS plus a token/session mechanism. Never send these credentials over plain HTTP outside localhost.
 -   **No Spring Security filter chain** by design: authentication is a custom interceptor, authorization lives in the service layer; only BCrypt hashing comes from Spring Security Crypto.
 -   Default storage is **in-memory H2** (data lost on restart) unless you configure an external database.
--   No Docker image yet (CI exists — see [Testing](#testing)); deployment is a manual WAR copy to a servlet container.
+-   No Docker image yet; deployment is a manual WAR copy to a servlet container.
 -   Single-resource API (users only): no password-reset flow, no email verification, no audit log beyond `createdAt`/`updatedAt`.
 
 ---
@@ -429,7 +429,7 @@ curl -u admin@example.com:<admin-password> \
 -   Email uniqueness holds even under races, thanks to the database constraint behind the service check.
 -   Deactivated users are invisible to lists and lookups and cannot authenticate, while their data remains traceable.
 -   All errors share one documented JSON format with the correct HTTP status code.
--   Behavior is locked in by 29 unit and integration tests, and exercised manually through the Postman collection.
+-   Behavior is locked in by 24 unit and integration tests, and exercised manually through the Postman collection.
 
 ---
 
@@ -438,7 +438,7 @@ curl -u admin@example.com:<admin-password> \
 **As an admin:**
 
 -   I can create user accounts with a role.
--   I can list active users, with optional pagination.
+-   I can list active users.
 -   I can view and update any user's profile.
 -   I can deactivate an account without physically deleting it.
 
